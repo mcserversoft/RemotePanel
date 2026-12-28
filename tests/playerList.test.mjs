@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlayerList, newConsoleLines, fetchFreshPlayerList, listCommandForServerType } from '../src/lib/code/playerList.ts';
+import { parsePlayerList, newConsoleLines, fetchFreshPlayerList, listCommandForServerType, playerHeadUrl } from '../src/lib/code/playerList.ts';
 
 const list = (n, names) => '[14:20:00] [Server thread/INFO]: There are ' + n + ' of a max of 20 players online: ' + names;
 test('parses vanilla, Paper, empty servers and sorts names', () => {
@@ -62,4 +62,12 @@ test('cancellation during wait prevents further console requests', async () => {
         sendList: async () => { setTimeout(() => ctrl.abort(), 5); }
     }, ctrl.signal, { attempts: 2, delayMs: 100 }), /Cancelled/);
     assert.equal(reads, 1);
+});
+
+test('builds HTTPS head URLs only for valid Java usernames', () => {
+    assert.equal(playerHeadUrl('Alex_123'), 'https://mc-heads.net/avatar/Alex_123/64');
+    assert.equal(playerHeadUrl('x'.repeat(16)), 'https://mc-heads.net/avatar/' + 'x'.repeat(16) + '/64');
+    for (const name of ['', 'x'.repeat(17), '../../test', 'name?token=abc', 'a/b', '<img>', 'hello world', 'a\n']) {
+        assert.equal(playerHeadUrl(name), null);
+    }
 });

@@ -2,6 +2,8 @@
     import { onMount, tick } from 'svelte';
     import { mdiAccountGroup, mdiChevronRight, mdiClose, mdiRefresh } from '@mdi/js';
     import Icon from '../elements/icon.svelte';
+    import PlayerHead from './playerHead.svelte';
+    import { showPlayerHeads } from '$lib/code/storage';
     import { executePlayerAction, getOnlinePlayers } from '$lib/code/playerListApi';
     import { buildPlayerActionCommand, playerActions, type PlayerAction, type PlayerListSnapshot } from '$lib/code/playerList';
 
@@ -177,6 +179,11 @@
         </div>
         {#if online}
             <div class="flex flex-wrap items-center gap-2">
+                <button type="button" on:click={() => $showPlayerHeads = !$showPlayerHeads} aria-pressed={$showPlayerHeads}
+                    title="Load player heads from MCHeads using player names" aria-label="Show player heads (MCHeads)"
+                    class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:hover:bg-gray-700">
+                    Heads: {$showPlayerHeads ? 'On' : 'Off'}
+                </button>
                 <button type="button" on:click={toggleAutoRefresh} aria-pressed={autoRefresh}
                     class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:hover:bg-gray-700">
                     Auto: {autoRefresh ? '30s' : 'Off'}
@@ -213,13 +220,20 @@
                             <button type="button" on:click={() => openPlayerMenu(name)}
                                 aria-label={'Manage ' + name} aria-haspopup="dialog"
                                 class="flex min-w-0 w-full items-center gap-2 rounded-md bg-gray-50 px-3 py-2 text-left hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:hover:bg-gray-600">
-                                <span class="h-2 w-2 shrink-0 rounded-full bg-green-500" aria-hidden="true"></span>
+                                {#if $showPlayerHeads}
+                                    <PlayerHead {name} />
+                                {:else}
+                                    <span class="h-2 w-2 shrink-0 rounded-full bg-green-500" aria-hidden="true"></span>
+                                {/if}
                                 <span class="min-w-0 flex-1 truncate text-sm font-medium" title={name}>{name}</span>
                                 <Icon data={mdiChevronRight} size={5} class="shrink-0 text-gray-400" />
                             </button>
                         </li>
                     {/each}
                 </ul>
+                {#if !$showPlayerHeads}
+                    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Enable heads to look up player names at MCHeads (mc-heads.net).</p>
+                {/if}
             {/if}
             <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 {loading ? 'Refreshing… Last checked' : 'Last checked'} {updatedAt?.toLocaleTimeString()}
@@ -234,9 +248,16 @@
     aria-labelledby="player-actions-title" aria-describedby="player-actions-server"
     class="m-auto w-11/12 max-w-md max-h-[85vh] overflow-y-auto rounded-xl border border-gray-200 bg-white p-0 text-gray-700 shadow-2xl backdrop:bg-gray-900/60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
     <div class="flex items-start justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-gray-700">
-        <div class="min-w-0">
-            <h2 id="player-actions-title" class="truncate text-lg font-bold">{selectedPlayer ?? 'Player actions'}</h2>
-            <p id="player-actions-server" class="truncate text-sm text-gray-500 dark:text-gray-400">{serverName}</p>
+        <div class="flex min-w-0 items-center gap-3">
+            {#if $showPlayerHeads && selectedPlayer}
+                {#key selectedPlayer}
+                    <PlayerHead name={selectedPlayer} />
+                {/key}
+            {/if}
+            <div class="min-w-0">
+                <h2 id="player-actions-title" class="truncate text-lg font-bold">{selectedPlayer ?? 'Player actions'}</h2>
+                <p id="player-actions-server" class="truncate text-sm text-gray-500 dark:text-gray-400">{serverName}</p>
+            </div>
         </div>
         <button type="button" on:click={closeDialog} disabled={submitting} aria-label="Close player actions"
             class="rounded-md p-2 text-gray-500 hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 disabled:opacity-50 dark:hover:bg-gray-700">

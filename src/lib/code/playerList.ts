@@ -10,6 +10,12 @@ const logPrefix = /^(?:\[\d{2}:\d{2}:\d{2}\]\s*\[Server thread\/INFO\]:\s*|\[\d{
 const listLine = /^There are (\d+)\s*(?:of a max of|\/)\s*(\d+) players online:\s*(.*?)\s*$/;
 const username = /^[A-Za-z0-9_]{1,16}$/;
 
+/** Public skin lookup by validated Java username (no MCSS credentials or server ID). */
+export function playerHeadUrl(name: string): string | null {
+    if (!username.test(name)) return null;
+    return 'https://mc-heads.net/avatar/' + encodeURIComponent(name) + '/64';
+}
+
 // Only Bukkit-derived servers guarantee the minecraft: command alias.
 function commandPrefixForServerType(serverType: string): string {
     return /bukkit|spigot|paper|purpur|pufferfish|folia/i.test(serverType) ? 'minecraft:' : '';

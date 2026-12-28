@@ -12,3 +12,6 @@ export const settings = persisted('settings', {
     loadedSuccessfully: true,
 })
 
+
+// Opt in before sending player names to an external skin service.
+export const showPlayerHeads = persisted('showPlayerHeads', false);
