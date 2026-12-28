@@ -7,14 +7,16 @@
 	import Icon from '$lib/components/elements/icon.svelte';
 	import ActionDropdown from '$lib/components/server/actionDropdown.svelte';
 	import Statistics from '$lib/components/server/statistics.svelte';
+	import OnlinePlayers from '$lib/components/server/onlinePlayers.svelte';
 	import ServerSelector from '$lib/components/server/serverSelector.svelte';
 	import { getFriendlyStatusName } from '$lib/code/panel';
 
 	let consoleComponent: any;
+	$: serverType = $selectedServer && 'type' in $selectedServer ? $selectedServer.type : '';
 
 	function handleRefreshButton() {
 		getServers();
-		consoleComponent.refreshConsole();
+		consoleComponent?.refreshConsole();
 	}
 </script>
 
@@ -44,6 +46,12 @@
 	{#if $selectedServer?.serverId}
 		{#if hasPermission(Permission.viewStats, $selectedServer?.serverId)}
 			<Statistics />
+		{/if}
+
+		{#if hasPermission(Permission.viewConsole, $selectedServer.serverId) && hasPermission(Permission.useConsole, $selectedServer.serverId)}
+			{#key $selectedServer.serverId + ':' + $selectedServer.status + ':' + serverType}
+				<OnlinePlayers serverId={$selectedServer.serverId} serverType={serverType} serverName={$selectedServer.name} online={$selectedServer.status === 1} />
+			{/key}
 		{/if}
 
 		{#if hasPermission(Permission.viewConsole, $selectedServer?.serverId)}
