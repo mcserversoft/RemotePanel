@@ -65,7 +65,8 @@ export function buildPlayerActionCommand(serverType: string, action: PlayerActio
 
 export function parsePlayerList(line: string): PlayerListSnapshot | null {
     const message = line.replace(/\u001b\[[0-9;]*m/g, '').replace(/§[0-9a-fk-or]/gi, '')
-        .trim().replace(logPrefix, '');
+        // Newer Paper wraps command feedback in a 'System chat:' console message.
+        .trim().replace(logPrefix, '').replace(/^System chat:\s*/, '');
     const match = listLine.exec(message);
     if (!match) return null;
     const count = Number(match[1]);
