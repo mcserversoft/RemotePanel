@@ -5,13 +5,17 @@
     import PlayerHead from './playerHead.svelte';
     import { showPlayerHeads } from '$lib/code/storage';
     import { executePlayerAction, getOnlinePlayers } from '$lib/code/playerListApi';
-    import { buildPlayerActionCommand, playerActions, type PlayerAction, type PlayerListSnapshot } from '$lib/code/playerList';
+    import { buildPlayerActionCommand, playerActions, hasPlayerConnectionChange, newConsoleLines, type PlayerAction, type PlayerListSnapshot } from '$lib/code/playerList';
 
     export let serverId: string;
     export let serverType: string;
     export let serverName: string;
     export let online: boolean;
     const refreshMs = 30000;
+    const eventCooldownMs = 1500; // Coalesce player changes without repeatedly querying the console.
+    let refreshPending = false;
+    let lastStats: { count: number; limit: number } | null = null;
+    let lastConsole: string[] | null = null;
     let snapshot: PlayerListSnapshot | null = null;
     let updatedAt: Date | null = null;
     let loading = false;
@@ -42,6 +46,7 @@
     async function refresh() {
         if (!active || !online || loading || submitting) return;
         loading = true;
+        refreshPending = false;
         error = '';
         lastAttempt = Date.now();
         const request = new AbortController();
@@ -142,12 +147,45 @@
         }
     }
 
+    function requestAutomaticRefresh() {
+        if (!active || !online || !autoRefresh) return;
+        refreshPending = true;
+        refreshIfDue();
+    }
+
+    // Reuse the dashboard's existing two-second stats requests. A stable mismatch does
+    // not repeatedly trigger list commands if MCSS reports delayed player counts.
+    export function observeStats(sample: { serverId: string; count: number; limit: number }) {
+        if (!active || !online || sample.serverId !== serverId || !Number.isSafeInteger(sample.count) ||
+            !Number.isSafeInteger(sample.limit) || sample.count < 0 || sample.limit <= 0) return;
+        const previous = lastStats;
+        lastStats = { count: sample.count, limit: sample.limit };
+        const baseline = previous ?? snapshot;
+        if (baseline && (baseline.count !== sample.count || baseline.limit !== sample.limit) &&
+            (loading || !snapshot || snapshot.count !== sample.count || snapshot.limit !== sample.limit)) {
+            requestAutomaticRefresh();
+        }
+    }
+
+    // Reuse fresh console windows to detect equal-count swaps too. Ignore history on
+    // first load and unknown continuity; the periodic full query remains a fallback.
+    export function observeConsole(sample: { serverId: string; lines: string[] }) {
+        if (!active || !online || sample.serverId !== serverId) return;
+        const previous = lastConsole;
+        lastConsole = sample.lines;
+        if (!previous) return;
+        const additions = newConsoleLines(previous, sample.lines);
+        if (additions && hasPlayerConnectionChange(additions, loading ? null : snapshot)) requestAutomaticRefresh();
+    }
+
     function refreshIfDue() {
-        if (autoRefresh && !document.hidden && Date.now() - lastAttempt >= refreshMs) refresh();
+        const elapsed = Date.now() - lastAttempt;
+        if (autoRefresh && !document.hidden && (elapsed >= refreshMs || (refreshPending && elapsed >= eventCooldownMs))) refresh();
     }
     function toggleAutoRefresh() {
         autoRefresh = !autoRefresh;
-        if (autoRefresh) refreshIfDue();
+        refreshPending = false;
+        if (autoRefresh) requestAutomaticRefresh();
     }
     onMount(() => {
         active = true;
@@ -185,8 +223,9 @@
                     Heads: {$showPlayerHeads ? 'On' : 'Off'}
                 </button>
                 <button type="button" on:click={toggleAutoRefresh} aria-pressed={autoRefresh}
+                    title="Refresh on player changes, with a 30-second fallback"
                     class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:hover:bg-gray-700">
-                    Auto: {autoRefresh ? '30s' : 'Off'}
+                    Auto: {autoRefresh ? 'On' : 'Off'}
                 </button>
                 <button type="button" on:click={refresh} disabled={loading || submitting} aria-label="Refresh player list"
                     class="rounded-lg border border-gray-200 p-2 hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700">

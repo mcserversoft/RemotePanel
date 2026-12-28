@@ -12,6 +12,10 @@ This repository contains the code that is used for the remote panel. Feel free t
 Join our [discord](https://mcserversoft.com/discord) for a chat!
 
 
+## Live online player list
+
+With automatic refresh enabled, the dashboard reuses its existing player-count and console updates to request a fresh player list when players join or leave, including changes where the total count stays the same. A 30-second fallback and manual refresh remain available. No additional polling endpoint or Minecraft plugin is required; unusually formatted or hidden join/leave messages may only be detected by the fallback.
+
 ## Online player heads
 
 The **Heads** toggle in the online players card enables optional Minecraft skin previews provided by [MCHeads](https://mc-heads.net). It is off by default and the preference is stored in the browser. When enabled, the browser requests publicly available skins by Java player name; no MCSS API credentials are included. A generic player icon is shown while images load or if the service is unreachable. The player list and moderation actions do not depend on the skin service.

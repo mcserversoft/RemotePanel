@@ -69,11 +69,14 @@ export function buildPlayerActionCommand(serverType: string, action: PlayerActio
         (cleanReason && option.reason ? ' ' + cleanReason : '');
 }
 
-export function parsePlayerList(line: string): PlayerListSnapshot | null {
-    const message = line.replace(/\u001b\[[0-9;]*m/g, '').replace(/§[0-9a-fk-or]/gi, '')
-        // Newer Paper wraps command feedback in a 'System chat:' console message.
+function consoleMessage(line: string): string {
+    return line.replace(/\u001b\[[0-9;]*m/g, '').replace(/§[0-9a-fk-or]/gi, '')
+        // Newer Paper wraps command feedback and announcements in 'System chat:'.
         .trim().replace(logPrefix, '').replace(/^System chat:\s*/, '');
-    const match = listLine.exec(message);
+}
+
+export function parsePlayerList(line: string): PlayerListSnapshot | null {
+    const match = listLine.exec(consoleMessage(line));
     if (!match) return null;
     const count = Number(match[1]);
     const limit = Number(match[2]);
@@ -93,6 +96,19 @@ export function newConsoleLines(before: string[], after: string[]): string[] | n
         }
     }
     return null;
+}
+
+/** Join/leave lines are only a signal to query the authoritative list, never a source of player names. */
+export function hasPlayerConnectionChange(lines: string[], snapshot: PlayerListSnapshot | null): boolean {
+    const changes = new Map<string, boolean>();
+    for (const line of lines) {
+        const match = /^([A-Za-z0-9_]{1,16}) (joined|left) the game$/.exec(consoleMessage(line));
+        if (match) changes.set(match[1].toLowerCase(), match[2] === 'joined');
+    }
+    if (!snapshot) return changes.size > 0;
+    const online = new Set(snapshot.names.map(name => name.toLowerCase()));
+    // Coalesce a burst of events, and ignore events a previous list query has already accounted for.
+    return [...changes].some(([name, joined]) => online.has(name) !== joined);
 }
 
 export interface PlayerListTransport {

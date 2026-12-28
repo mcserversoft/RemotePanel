@@ -12,6 +12,7 @@
 	import { getFriendlyStatusName } from '$lib/code/panel';
 
 	let consoleComponent: any;
+	let onlinePlayersComponent: OnlinePlayers;
 	$: serverType = $selectedServer && 'type' in $selectedServer ? $selectedServer.type : '';
 
 	function handleRefreshButton() {
@@ -45,17 +46,17 @@
 
 	{#if $selectedServer?.serverId}
 		{#if hasPermission(Permission.viewStats, $selectedServer?.serverId)}
-			<Statistics />
+			<Statistics on:playerStats={(event) => onlinePlayersComponent?.observeStats(event.detail)} />
 		{/if}
 
 		{#if hasPermission(Permission.viewConsole, $selectedServer.serverId) && hasPermission(Permission.useConsole, $selectedServer.serverId)}
 			{#key $selectedServer.serverId + ':' + $selectedServer.status + ':' + serverType}
-				<OnlinePlayers serverId={$selectedServer.serverId} serverType={serverType} serverName={$selectedServer.name} online={$selectedServer.status === 1} />
+				<OnlinePlayers bind:this={onlinePlayersComponent} serverId={$selectedServer.serverId} serverType={serverType} serverName={$selectedServer.name} online={$selectedServer.status === 1} />
 			{/key}
 		{/if}
 
 		{#if hasPermission(Permission.viewConsole, $selectedServer?.serverId)}
-			<ConsoleComponent bind:this={consoleComponent} />
+			<ConsoleComponent bind:this={consoleComponent} on:consoleUpdated={(event) => onlinePlayersComponent?.observeConsole(event.detail)} />
 		{/if}
 	{:else}
 		<div class="text-center">
