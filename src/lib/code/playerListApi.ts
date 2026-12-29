@@ -26,7 +26,7 @@ export async function readPlayerConsole(serverId: string, fullHistory: boolean, 
  * HTTP 200 confirms submission, not the in-game effect, so the caller must not claim execution succeeded.
  */
 export async function executePlayerAction(
-    serverId: string, action: PlayerAction, name: string, reason: string, signal: AbortSignal
+    serverId: string, action: PlayerAction, name: string, reason: string, signal: AbortSignal, uuid?: string
 ): Promise<void> {
     const server = get(servers).find(s => s.serverId === serverId);
     if (signal.aborted || !server || get(selectedServerId) !== serverId || server.status !== 1) {
@@ -35,7 +35,7 @@ export async function executePlayerAction(
     if (!hasPermission(Permission.viewConsole, serverId) || !hasPermission(Permission.useConsole, serverId)) {
         throw new Error('View Console and Use Console permissions are required.');
     }
-    const command = buildPlayerActionCommand(server.type, action, name, reason);
+    const command = buildPlayerActionCommand(server.type, action, name, reason, uuid);
     const response = await axiosClient().post(
         '/api/v2/servers/' + encodeURIComponent(serverId) + '/execute/command',
         JSON.stringify({ command }),

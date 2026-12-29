@@ -130,8 +130,9 @@
         if (!active || !online || loading || submitting || !selectedAction || !selectedPlayerOnline || !selectedPlayer) return;
         const action = selectedAction;
         const name = selectedPlayer;
+        const uuid = snapshot?.floodgateUuids.get(name.toLowerCase());
         try {
-            buildPlayerActionCommand(serverType, action, name, reason);
+            buildPlayerActionCommand(serverType, action, name, reason, uuid);
         } catch (failure) {
             validationError = failure instanceof Error ? failure.message : 'Invalid action.';
             return;
@@ -143,7 +144,7 @@
         actionController = request;
         submitting = true;
         try {
-            await executePlayerAction(serverId, action, name, reason, request.signal);
+            await executePlayerAction(serverId, action, name, reason, request.signal, uuid);
             if (!active || request.signal.aborted) return;
             // Do not claim a ban/kick/etc. succeeded: MCSS only acknowledges that the command was sent.
             notice = playerActions[action].label + ': command sent for ' + name + '. Check the console for the result.';
@@ -225,7 +226,7 @@
         {#if online}
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" on:click={() => $showPlayerHeads = !$showPlayerHeads} aria-pressed={$showPlayerHeads}
-                    title="Load player heads from MCHeads using player names" aria-label="Show player heads (MCHeads)"
+                    title="Load player heads from MCHeads using player names or Floodgate UUIDs" aria-label="Show player heads (MCHeads)"
                     class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:hover:bg-gray-700">
                     Heads: {$showPlayerHeads ? 'On' : 'Off'}
                 </button>
@@ -271,7 +272,7 @@
                                 disabled={!canManage || !snapshot.complete}
                                 class="flex min-w-0 w-full items-center gap-2 rounded-md bg-gray-50 px-3 py-2 text-left hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:hover:bg-gray-600">
                                 {#if $showPlayerHeads}
-                                    <PlayerHead {name} />
+                                    <PlayerHead {name} uuid={snapshot.floodgateUuids.get(name.toLowerCase())} />
                                 {:else}
                                     <span class="h-2 w-2 shrink-0 rounded-full bg-green-500" aria-hidden="true"></span>
                                 {/if}
@@ -282,7 +283,7 @@
                     {/each}
                 </ul>
                 {#if !$showPlayerHeads}
-                    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Enable heads to look up player names at MCHeads (mc-heads.net).</p>
+                    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Enable heads to look up player names or Floodgate UUIDs at MCHeads (mc-heads.net).</p>
                 {/if}
             {/if}
             <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
@@ -301,7 +302,7 @@
         <div class="flex min-w-0 items-center gap-3">
             {#if $showPlayerHeads && selectedPlayer}
                 {#key selectedPlayer}
-                    <PlayerHead name={selectedPlayer} />
+                    <PlayerHead name={selectedPlayer} uuid={snapshot?.floodgateUuids.get(selectedPlayer.toLowerCase())} />
                 {/key}
             {/if}
             <div class="min-w-0">

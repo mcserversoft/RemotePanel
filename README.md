@@ -14,11 +14,11 @@ Join our [discord](https://mcserversoft.com/discord) for a chat!
 
 ## Live online player list
 
-The dashboard tracks Java Edition login and logout events from the read-only MCSS console API. It reconstructs the names from the retained history when opened, then reads recent entries every two seconds and replays the history if continuity is lost. No console command is sent to retrieve the list. MCSS player counts corroborate the names when statistics are available; incomplete history or nonstandard login/logout messages can leave names unconfirmed. The tracker runs while the dashboard is open and replays retained history upon reopening. View Console permission is sufficient to view names; Use Console is still required for explicitly confirmed moderation actions.
+The dashboard tracks Java Edition and Floodgate/Bedrock login and logout events from the read-only MCSS console API. It reconstructs the names from the retained history when opened, then reads recent entries every two seconds and replays the history if continuity is lost. No console command is sent to retrieve the list. MCSS player counts corroborate the names when statistics are available; incomplete history or nonstandard login/logout messages can leave names unconfirmed. Prefixed Floodgate usernames are preserved; Floodgate authentication logs supply UUIDs but do not by themselves establish that a player entered the game. The tracker runs while the dashboard is open and replays retained history upon reopening. View Console permission is sufficient to view names; Use Console is still required for explicitly confirmed moderation actions.
 
 ## Online player heads
 
-The **Heads** toggle in the online players card enables optional Minecraft skin previews provided by [MCHeads](https://mc-heads.net). It is off by default and the preference is stored in the browser. When enabled, the browser requests publicly available skins by Java player name; no MCSS API credentials are included. A generic player icon is shown while images load or if the service is unreachable. The player list and moderation actions do not depend on the skin service.
+The **Heads** toggle in the online players card enables optional Minecraft skin previews provided by [MCHeads](https://mc-heads.net). It is off by default and the preference is stored in the browser. When enabled, the browser requests publicly available skins by Java player name or known Floodgate UUID; no MCSS API credentials are included. A generic player icon is shown while images load or if the service is unreachable. The player list and moderation actions do not depend on the skin service.
 
 ## Developing
 
