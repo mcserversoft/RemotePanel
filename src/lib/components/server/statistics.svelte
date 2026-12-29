@@ -20,7 +20,7 @@
 	let isLoadingStats: boolean = true;
 	let statsRequestId = 0;
 	let lastStatsResponse = 0;
-	const dispatch = createEventDispatcher<{ playerStats: { serverId: string; count: number; limit: number } }>();
+	const dispatch = createEventDispatcher<{ playerStats: { serverId: string; count: number; limit: number; startDate: number } }>();
 	onDestroy(() => { lastStatsResponse = ++statsRequestId; });
 
 	const unsubscribe = selectedServerId.subscribe((newServerId) => {
@@ -50,7 +50,7 @@
 				if (requestId < lastStatsResponse || get(selectedServerId) !== serverId) return;
 				lastStatsResponse = requestId;
 				stats = latestStats;
-				dispatch('playerStats', { serverId, count: stats.playersOnline, limit: stats.playerLimit });
+				dispatch('playerStats', { serverId, count: stats.playersOnline, limit: stats.playerLimit, startDate: stats.startDateUnix });
 			},
 			(wasSuccess: Boolean) => {
 				if (requestId >= lastStatsResponse && get(selectedServerId) === serverId) isLoadingStats = false;

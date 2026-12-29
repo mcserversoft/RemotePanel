@@ -4,18 +4,20 @@
     import Icon from '../elements/icon.svelte';
     import PlayerHead from './playerHead.svelte';
     import { showPlayerHeads } from '$lib/code/storage';
-    import { executePlayerAction, getOnlinePlayers } from '$lib/code/playerListApi';
-    import { buildPlayerActionCommand, playerActions, hasPlayerConnectionChange, newConsoleLines, type PlayerAction, type PlayerListSnapshot } from '$lib/code/playerList';
+    import { executePlayerAction, readPlayerConsole, playerConsoleWindow } from '$lib/code/playerListApi';
+    import { buildPlayerActionCommand, playerActions, applyPlayerEvents, newPlayerTrackingState, newConsoleLines, playerTrackingSnapshot, type PlayerCountSample, type PlayerAction, type PlayerListSnapshot } from '$lib/code/playerList';
 
     export let serverId: string;
     export let serverType: string;
     export let serverName: string;
     export let online: boolean;
-    const refreshMs = 30000;
-    const eventCooldownMs = 1500; // Coalesce player changes without repeatedly querying the console.
-    let refreshPending = false;
-    let lastStats: { count: number; limit: number } | null = null;
+    export let canManage: boolean;
+    const refreshMs = 2000;
+    let lastStats: PlayerCountSample | null = null;
     let lastConsole: string[] | null = null;
+    let tracking = newPlayerTrackingState();
+    let needsHistory = true;
+    let sessionGeneration = 0;
     let snapshot: PlayerListSnapshot | null = null;
     let updatedAt: Date | null = null;
     let loading = false;
@@ -41,28 +43,41 @@
     let submitting = false;
     let actionController: AbortController | null = null;
     let cancelConfirmation: HTMLButtonElement;
-    $: selectedPlayerOnline = !!(selectedPlayer && snapshot?.names.includes(selectedPlayer));
+    $: selectedPlayerOnline = !!(canManage && snapshot?.complete && selectedPlayer && snapshot.names.includes(selectedPlayer));
 
-    async function refresh() {
+    async function refresh(fullHistory = true) {
         if (!active || !online || loading || submitting) return;
         loading = true;
-        refreshPending = false;
         error = '';
         lastAttempt = Date.now();
         const request = new AbortController();
+        const generation = sessionGeneration;
         controller = request;
         try {
-            const result = await getOnlinePlayers(serverId, serverType, request.signal);
-            if (!active || request.signal.aborted) return;
-            snapshot = result;
+            let rebuild = fullHistory || needsHistory || lastConsole === null;
+            let lines = await readPlayerConsole(serverId, rebuild, request.signal);
+            if (!active || request.signal.aborted || generation !== sessionGeneration) return;
+            let additions = rebuild ? lines : newConsoleLines(lastConsole ?? [], lines);
+            if (additions === null) {
+                // The console rotated or the panel missed activity. Replay retained history instead of guessing.
+                rebuild = true;
+                lines = await readPlayerConsole(serverId, true, request.signal);
+                if (!active || request.signal.aborted || generation !== sessionGeneration) return;
+                additions = lines;
+            }
+            tracking = applyPlayerEvents(rebuild ? newPlayerTrackingState() : tracking, additions);
+            lastConsole = lines.slice(-playerConsoleWindow);
+            needsHistory = false;
+            snapshot = playerTrackingSnapshot(tracking, lastStats);
             updatedAt = new Date();
         } catch {
-            if (!active || request.signal.aborted) return;
+            if (!active || request.signal.aborted || generation !== sessionGeneration) return;
             snapshot = null;
             updatedAt = null;
-            error = 'Player list unavailable. Check console permissions and support for the list command.';
+            needsHistory = true;
+            error = 'Player tracking unavailable. Check the console connection and View Console permission.';
         } finally {
-            if (active && !request.signal.aborted) {
+            if (active && controller === request) {
                 loading = false;
                 controller = null;
             }
@@ -70,7 +85,7 @@
     }
 
     async function openPlayerMenu(name: string) {
-        if (!active || !online || submitting || !snapshot?.names.includes(name) || actionDialog.open) return;
+        if (!active || !online || !canManage || submitting || !snapshot?.complete || !snapshot.names.includes(name) || actionDialog.open) return;
         selectedPlayer = name;
         selectedAction = null;
         reason = '';
@@ -134,8 +149,8 @@
             notice = playerActions[action].label + ': command sent for ' + name + '. Check the console for the result.';
             submitting = false;
             closeDialog();
-            // Always refresh, even if the automatic polling toggle is off.
-            refresh();
+            // Read the new console events, even if automatic tracking is off.
+            refresh(false);
         } catch {
             if (!active || request.signal.aborted) return;
             actionError = 'MCSS did not confirm the command. It may have been executed; check the console before retrying.';
@@ -147,57 +162,49 @@
         }
     }
 
-    function requestAutomaticRefresh() {
-        if (!active || !online || !autoRefresh) return;
-        refreshPending = true;
-        refreshIfDue();
-    }
-
-    // Reuse the dashboard's existing two-second stats requests. A stable mismatch does
-    // not repeatedly trigger list commands if MCSS reports delayed player counts.
-    export function observeStats(sample: { serverId: string; count: number; limit: number }) {
+    // Stats only corroborate the tracked names and provide the player limit. They never supply names.
+    export function observeStats(sample: { serverId: string; count: number; limit: number; startDate: number }) {
         if (!active || !online || sample.serverId !== serverId || !Number.isSafeInteger(sample.count) ||
             !Number.isSafeInteger(sample.limit) || sample.count < 0 || sample.limit <= 0) return;
-        const previous = lastStats;
-        lastStats = { count: sample.count, limit: sample.limit };
-        const baseline = previous ?? snapshot;
-        if (baseline && (baseline.count !== sample.count || baseline.limit !== sample.limit) &&
-            (loading || !snapshot || snapshot.count !== sample.count || snapshot.limit !== sample.limit)) {
-            requestAutomaticRefresh();
+        if (lastStats && sample.startDate > 0 && lastStats.startDate > 0 && sample.startDate !== lastStats.startDate) {
+            sessionGeneration++;
+            controller?.abort();
+            tracking = newPlayerTrackingState();
+            lastConsole = null;
+            snapshot = null;
+            needsHistory = true;
         }
-    }
-
-    // Reuse fresh console windows to detect equal-count swaps too. Ignore history on
-    // first load and unknown continuity; the periodic full query remains a fallback.
-    export function observeConsole(sample: { serverId: string; lines: string[] }) {
-        if (!active || !online || sample.serverId !== serverId) return;
-        const previous = lastConsole;
-        lastConsole = sample.lines;
-        if (!previous) return;
-        const additions = newConsoleLines(previous, sample.lines);
-        if (additions && hasPlayerConnectionChange(additions, loading ? null : snapshot)) requestAutomaticRefresh();
+        lastStats = { count: sample.count, limit: sample.limit, startDate: sample.startDate };
+        if (snapshot && autoRefresh) snapshot = playerTrackingSnapshot(tracking, lastStats);
     }
 
     function refreshIfDue() {
-        const elapsed = Date.now() - lastAttempt;
-        if (autoRefresh && !document.hidden && (elapsed >= refreshMs || (refreshPending && elapsed >= eventCooldownMs))) refresh();
+        if (autoRefresh && !document.hidden && Date.now() - lastAttempt >= (error ? 10000 : refreshMs)) refresh(false);
     }
     function toggleAutoRefresh() {
         autoRefresh = !autoRefresh;
-        refreshPending = false;
-        if (autoRefresh) requestAutomaticRefresh();
+        if (autoRefresh) {
+            needsHistory = true;
+            refresh(true);
+        } else {
+            controller?.abort();
+        }
+    }
+    function visibilityChanged() {
+        if (!document.hidden && autoRefresh) refresh(false);
+        else if (document.hidden && autoRefresh) controller?.abort();
     }
     onMount(() => {
         active = true;
-        if (online && !document.hidden) refresh();
+        if (online && !document.hidden) refresh(true);
         const timer = window.setInterval(refreshIfDue, 1000);
-        document.addEventListener('visibilitychange', refreshIfDue);
+        document.addEventListener('visibilitychange', visibilityChanged);
         return () => {
             active = false;
             controller?.abort();
             actionController?.abort();
             window.clearInterval(timer);
-            document.removeEventListener('visibilitychange', refreshIfDue);
+            document.removeEventListener('visibilitychange', visibilityChanged);
         };
     });
 </script>
@@ -209,7 +216,7 @@
             <div>
                 <h2 class="font-semibold">Online players</h2>
                 {#if snapshot}
-                    <p class="text-xl font-extrabold tabular-nums">{snapshot.count} / {snapshot.limit}</p>
+                    <p class="text-xl font-extrabold tabular-nums">{snapshot.count} / {snapshot.limit ?? '—'}</p>
                 {:else}
                     <p class="text-sm text-gray-500 dark:text-gray-400">{online ? '—' : 'Server offline'}</p>
                 {/if}
@@ -223,11 +230,11 @@
                     Heads: {$showPlayerHeads ? 'On' : 'Off'}
                 </button>
                 <button type="button" on:click={toggleAutoRefresh} aria-pressed={autoRefresh}
-                    title="Refresh on player changes, with a 30-second fallback"
+                    title="Track login and logout events automatically"
                     class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:hover:bg-gray-700">
                     Auto: {autoRefresh ? 'On' : 'Off'}
                 </button>
-                <button type="button" on:click={refresh} disabled={loading || submitting} aria-label="Refresh player list"
+                <button type="button" on:click={() => refresh(true)} disabled={loading || submitting} aria-label="Refresh player list"
                     class="rounded-lg border border-gray-200 p-2 hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700">
                     <Icon data={mdiRefresh} size={5} class={loading ? 'animate-spin' : ''} />
                 </button>
@@ -250,14 +257,18 @@
         {:else if error}
             <p class="text-sm text-red-600 dark:text-red-400">{error}</p>
         {:else if snapshot}
+            {#if !snapshot.complete}
+                <p role="status" class="mb-2 text-sm text-amber-700 dark:text-amber-300">Tracked {snapshot.names.length} player(s); {lastStats ? 'MCSS reports ' + snapshot.count + '.' : 'Earlier events may be missing.'} The retained console history may be incomplete.</p>
+            {/if}
             {#if snapshot.names.length === 0}
-                <p class="text-sm text-gray-500 dark:text-gray-400">No players online.</p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">{snapshot.complete ? 'No players online.' : 'No player names confirmed yet.'}</p>
             {:else}
                 <ul class="grid max-h-60 grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 lg:grid-cols-3">
                     {#each snapshot.names as name (name)}
                         <li class="min-w-0">
                             <button type="button" on:click={() => openPlayerMenu(name)}
-                                aria-label={'Manage ' + name} aria-haspopup="dialog"
+                                aria-label={(canManage && snapshot.complete ? 'Manage ' : 'Player ') + name} aria-haspopup={canManage && snapshot.complete ? 'dialog' : undefined}
+                                disabled={!canManage || !snapshot.complete}
                                 class="flex min-w-0 w-full items-center gap-2 rounded-md bg-gray-50 px-3 py-2 text-left hover:bg-gray-100 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:hover:bg-gray-600">
                                 {#if $showPlayerHeads}
                                     <PlayerHead {name} />
@@ -265,7 +276,7 @@
                                     <span class="h-2 w-2 shrink-0 rounded-full bg-green-500" aria-hidden="true"></span>
                                 {/if}
                                 <span class="min-w-0 flex-1 truncate text-sm font-medium" title={name}>{name}</span>
-                                <Icon data={mdiChevronRight} size={5} class="shrink-0 text-gray-400" />
+                                {#if canManage && snapshot.complete}<Icon data={mdiChevronRight} size={5} class="shrink-0 text-gray-400" />{/if}
                             </button>
                         </li>
                     {/each}
@@ -275,7 +286,7 @@
                 {/if}
             {/if}
             <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                {loading ? 'Refreshing… Last checked' : 'Last checked'} {updatedAt?.toLocaleTimeString()}
+                {autoRefresh ? 'Tracking login/logout · Last checked' : 'Tracking paused · Last checked'} {updatedAt?.toLocaleTimeString()}
             </p>
         {:else}
             <p class="text-sm text-gray-500 dark:text-gray-400">{loading ? 'Fetching online players…' : 'Waiting for first refresh…'}</p>
@@ -306,7 +317,7 @@
 
     <div class="space-y-4 p-5">
         {#if !selectedPlayerOnline}
-            <p role="status" class="rounded-md bg-gray-100 p-3 text-sm dark:bg-gray-700">This player is no longer in the current online list. Refresh and select a player again.</p>
+            <p role="status" class="rounded-md bg-gray-100 p-3 text-sm dark:bg-gray-700">This player is not confirmed online, or management is unavailable. Refresh and select a player again.</p>
         {/if}
 
         {#if selectedAction}

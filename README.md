@@ -14,7 +14,7 @@ Join our [discord](https://mcserversoft.com/discord) for a chat!
 
 ## Live online player list
 
-With automatic refresh enabled, the dashboard reuses its existing player-count and console updates to request a fresh player list when players join or leave, including changes where the total count stays the same. A 30-second fallback and manual refresh remain available. No additional polling endpoint or Minecraft plugin is required; unusually formatted or hidden join/leave messages may only be detected by the fallback.
+The dashboard tracks Java Edition login and logout events from the read-only MCSS console API. It reconstructs the names from the retained history when opened, then reads recent entries every two seconds and replays the history if continuity is lost. No console command is sent to retrieve the list. MCSS player counts corroborate the names when statistics are available; incomplete history or nonstandard login/logout messages can leave names unconfirmed. The tracker runs while the dashboard is open and replays retained history upon reopening. View Console permission is sufficient to view names; Use Console is still required for explicitly confirmed moderation actions.
 
 ## Online player heads
 

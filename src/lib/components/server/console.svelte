@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, beforeUpdate, afterUpdate, createEventDispatcher } from 'svelte';
+	import { onDestroy, beforeUpdate, afterUpdate } from 'svelte';
 	import { get } from 'svelte/store';
 	import { settings } from '$lib/code/storage';
 	import { getServerConsole, getIsServerConsoleOutdated, postServerCommand } from '$lib/code/api';
@@ -17,16 +17,12 @@
 	}
 
 	let loadingConsole: boolean;
-	let serverConsole = '';
-	let consoleRequestId = 0;
-	let lastConsoleResponse = 0;
-	const dispatch = createEventDispatcher<{ consoleUpdated: { serverId: string; lines: string[] } }>();
+	let serverConsole: string[] = [];
 	let consoleInput: string;
 	let textarea: HTMLTextAreaElement;
 	let consoleRequiresUpdate: boolean;
 
 	const unsubscribe = selectedServerId.subscribe((newServerId) => {
-		lastConsoleResponse = ++consoleRequestId;
 		reloadConsole(newServerId);
 	});
 
@@ -39,8 +35,6 @@
 
 	onDestroy(unsubscribe);
 	onDestroy(() => clearInterval(updateConsole));
-
-	onDestroy(() => { lastConsoleResponse = ++consoleRequestId; });
 
 	beforeUpdate(() => {
 		consoleRequiresUpdate = textarea && textarea.offsetHeight + textarea.scrollTop > textarea.scrollHeight - 20;
@@ -58,20 +52,15 @@
 		}
 
 		loadingConsole = true;
-		const requestId = ++consoleRequestId;
-		const reversed = get(settings).reverseConsoleLines;
 
 		getServerConsole(
 			serverId,
 			(consoleLines: string[]) => {
-				if (requestId < lastConsoleResponse || get(selectedServerId) !== serverId) return;
-				lastConsoleResponse = requestId;
-				serverConsole = consoleLines.join('\r\n');
-				dispatch('consoleUpdated', { serverId, lines: reversed ? [...consoleLines].reverse() : consoleLines });
+				serverConsole = consoleLines;
 				scrollToBottom();
 			},
 			(wasSuccess: boolean) => {
-				if (requestId >= lastConsoleResponse && get(selectedServerId) === serverId) loadingConsole = false;
+				loadingConsole = false;
 			}
 		);
 	}
@@ -96,7 +85,7 @@
 			secondLastLine,
 			lastLine,
 			(isOutdated: boolean) => {
-				if (isOutdated && get(selectedServerId) === serverId) {
+				if (isOutdated) {
 					reloadConsole(serverId);
 					scrollToBottom();
 				}
@@ -124,7 +113,7 @@
 	}
 
 	function clearConsole() {
-		serverConsole = '';
+		serverConsole = [];
 	}
 
 	function toggleChatMode() {

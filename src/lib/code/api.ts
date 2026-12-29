@@ -287,10 +287,7 @@ export function getServerConsole(serverId: string, report: (consoleLines: string
 
             log(response?.status);
             log(`amount of lines: ${response?.data?.length}`);
-            if (!Array.isArray(response.data) || !response.data.every(line => typeof line === 'string')) {
-                return Promise.reject(new Error('Invalid console response.'));
-            }
-            return response.data as string[];
+            return response?.data?.join('\r\n') ?? [];
         })
         .then((consoleLines) => {
             report(consoleLines);

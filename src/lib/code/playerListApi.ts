@@ -2,40 +2,24 @@ import axiosClient from './axiosClient';
 import { get } from 'svelte/store';
 import { selectedServerId, servers } from './global';
 import { hasPermission, Permission } from './permissions';
-import { fetchFreshPlayerList, listCommandForServerType, buildPlayerActionCommand, type PlayerAction, type PlayerListSnapshot } from './playerList';
+import { buildPlayerActionCommand, type PlayerAction } from './playerList';
 
-export function getOnlinePlayers(serverId: string, serverType: string, signal: AbortSignal): Promise<PlayerListSnapshot> {
-    const checkPermissions = () => {
-        if (!serverId || !hasPermission(Permission.viewConsole, serverId) ||
-            !hasPermission(Permission.useConsole, serverId)) {
-            throw new Error('View Console and Use Console permissions are required.');
-        }
-    };
-    const path = '/api/v2/servers/' + encodeURIComponent(serverId);
-    return fetchFreshPlayerList({
-        async readConsole(signal) {
-            checkPermissions();
-            const response = await axiosClient().get(path + '/console', {
-                params: { amountOfLines: 200, reversed: false, takeFromBeginning: false },
-                timeout: 5000,
-                signal
-            });
-            if (response?.status !== 200 || !Array.isArray(response.data) ||
-                !response.data.every(line => typeof line === 'string')) {
-                throw new Error('Could not read the server console.');
-            }
-            return response.data;
-        },
-        async sendList(signal) {
-            checkPermissions();
-            // The console's chat-mode setting must never turn this into a public chat message.
-            const response = await axiosClient().post(path + '/execute/command',
-                JSON.stringify({ command: listCommandForServerType(serverType) }),
-                { timeout: 5000, signal, headers: { 'Content-Type': 'application/json' } }
-            );
-            if (response?.status !== 200) throw new Error('Could not request the player list.');
-        }
-    }, signal);
+export const playerConsoleWindow = 200;
+
+/** Read-only tracker: initial history and bounded recent entries; never sends a server command. */
+export async function readPlayerConsole(serverId: string, fullHistory: boolean, signal: AbortSignal): Promise<string[]> {
+    if (!serverId || !hasPermission(Permission.viewConsole, serverId)) {
+        throw new Error('View Console permission is required.');
+    }
+    const response = await axiosClient().get('/api/v2/servers/' + encodeURIComponent(serverId) + '/console', {
+        params: { amountOfLines: fullHistory ? -1 : playerConsoleWindow, reversed: false, takeFromBeginning: fullHistory },
+        timeout: fullHistory ? 15000 : 5000,
+        signal
+    });
+    if (response?.status !== 200 || !Array.isArray(response.data) || !response.data.every(line => typeof line === 'string')) {
+        throw new Error('Could not read the server console.');
+    }
+    return response.data;
 }
 
 /** Sends one explicit user-confirmed player command through the existing authenticated MCSS endpoint.

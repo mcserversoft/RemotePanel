@@ -49,14 +49,14 @@
 			<Statistics on:playerStats={(event) => onlinePlayersComponent?.observeStats(event.detail)} />
 		{/if}
 
-		{#if hasPermission(Permission.viewConsole, $selectedServer.serverId) && hasPermission(Permission.useConsole, $selectedServer.serverId)}
+		{#if hasPermission(Permission.viewConsole, $selectedServer.serverId)}
 			{#key $selectedServer.serverId + ':' + $selectedServer.status + ':' + serverType}
-				<OnlinePlayers bind:this={onlinePlayersComponent} serverId={$selectedServer.serverId} serverType={serverType} serverName={$selectedServer.name} online={$selectedServer.status === 1} />
+				<OnlinePlayers bind:this={onlinePlayersComponent} serverId={$selectedServer.serverId} serverType={serverType} serverName={$selectedServer.name} canManage={hasPermission(Permission.useConsole, $selectedServer.serverId)} online={$selectedServer.status === 1} />
 			{/key}
 		{/if}
 
 		{#if hasPermission(Permission.viewConsole, $selectedServer?.serverId)}
-			<ConsoleComponent bind:this={consoleComponent} on:consoleUpdated={(event) => onlinePlayersComponent?.observeConsole(event.detail)} />
+			<ConsoleComponent bind:this={consoleComponent} />
 		{/if}
 	{:else}
 		<div class="text-center">

@@ -1,13 +1,13 @@
-/** A complete snapshot from the Java Edition vanilla minecraft:list command. */
+/** Current names reconstructed from Minecraft login/logout events. */
 export interface PlayerListSnapshot {
     count: number;
-    limit: number;
+    limit: number | null;
     names: string[];
+    complete: boolean;
 }
 
 // Accept vanilla/Paper console prefixes, not player chat, plugin messages or partial lists.
 const logPrefix = /^(?:\[\d{2}:\d{2}:\d{2}\]\s*\[Server thread\/INFO\]:\s*|\[\d{2}:\d{2}:\d{2} INFO\]:\s*|\[INFO\]\s*)/;
-const listLine = /^There are (\d+)\s*(?:of a max of|\/)\s*(\d+) players online:\s*(.*?)\s*$/;
 const username = /^[A-Za-z0-9_]{1,16}$/;
 
 /** Public skin lookup by validated Java username (no MCSS credentials or server ID). */
@@ -19,10 +19,6 @@ export function playerHeadUrl(name: string): string | null {
 // Only Bukkit-derived servers guarantee the minecraft: command alias.
 function commandPrefixForServerType(serverType: string): string {
     return /bukkit|spigot|paper|purpur|pufferfish|folia/i.test(serverType) ? 'minecraft:' : '';
-}
-
-export function listCommandForServerType(serverType: string): string {
-    return commandPrefixForServerType(serverType) + 'list';
 }
 
 /** The only mutations the player menu can issue; all operate on one exact Java username. */
@@ -75,19 +71,7 @@ function consoleMessage(line: string): string {
         .trim().replace(logPrefix, '').replace(/^System chat:\s*/, '');
 }
 
-export function parsePlayerList(line: string): PlayerListSnapshot | null {
-    const match = listLine.exec(consoleMessage(line));
-    if (!match) return null;
-    const count = Number(match[1]);
-    const limit = Number(match[2]);
-    if (!Number.isSafeInteger(count) || !Number.isSafeInteger(limit)) return null;
-    const names = match[3] ? match[3].split(',').map(name => name.trim()) : [];
-    if (names.length !== count || !names.every(name => username.test(name)) ||
-        new Set(names.map(name => name.toLowerCase())).size !== count) return null;
-    return { count, limit, names: names.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })) };
-}
-
-/** Only trust entries after the pre-command log snapshot; unknown continuity fails closed. */
+/** Return only new console entries; a missing overlap requires a history replay. */
 export function newConsoleLines(before: string[], after: string[]): string[] | null {
     if (!before.length) return after;
     for (let overlap = Math.min(before.length, after.length); overlap > 0; overlap--) {
@@ -98,54 +82,51 @@ export function newConsoleLines(before: string[], after: string[]): string[] | n
     return null;
 }
 
-/** Join/leave lines are only a signal to query the authoritative list, never a source of player names. */
-export function hasPlayerConnectionChange(lines: string[], snapshot: PlayerListSnapshot | null): boolean {
-    const changes = new Map<string, boolean>();
+export interface PlayerTrackingState {
+    names: Map<string, string>;
+    hasSessionStart: boolean;
+}
+
+export interface PlayerCountSample {
+    count: number;
+    limit: number;
+    startDate: number;
+}
+
+export function newPlayerTrackingState(): PlayerTrackingState {
+    return { names: new Map(), hasSessionStart: false };
+}
+
+// Only standard server-origin events are accepted. Authentication attempts and chat
+// lookalikes must never add players, and duplicate login/join lines are idempotent.
+export function applyPlayerEvents(state: PlayerTrackingState, lines: string[]): PlayerTrackingState {
+    const names = new Map(state.names);
+    let hasSessionStart = state.hasSessionStart;
     for (const line of lines) {
-        const match = /^([A-Za-z0-9_]{1,16}) (joined|left) the game$/.exec(consoleMessage(line));
-        if (match) changes.set(match[1].toLowerCase(), match[2] === 'joined');
-    }
-    if (!snapshot) return changes.size > 0;
-    const online = new Set(snapshot.names.map(name => name.toLowerCase()));
-    // Coalesce a burst of events, and ignore events a previous list query has already accounted for.
-    return [...changes].some(([name, joined]) => online.has(name) !== joined);
-}
-
-export interface PlayerListTransport {
-    readConsole(signal: AbortSignal): Promise<string[]>;
-    sendList(signal: AbortSignal): Promise<void>;
-}
-
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve, reject) => {
-        if (signal.aborted) { reject(new Error('Cancelled')); return; }
-        const onAbort = () => { clearTimeout(timer); reject(new Error('Cancelled')); };
-        const timer = setTimeout(() => {
-            signal.removeEventListener('abort', onAbort);
-            resolve();
-        }, ms);
-        signal.addEventListener('abort', onAbort, { once: true });
-    });
-}
-
-export async function fetchFreshPlayerList(
-    transport: PlayerListTransport,
-    signal: AbortSignal,
-    options = { attempts: 10, delayMs: 650 }
-): Promise<PlayerListSnapshot> {
-    const before = await transport.readConsole(signal);
-    if (signal.aborted) throw new Error('Cancelled');
-    await transport.sendList(signal);
-    for (let attempt = 0; attempt < options.attempts; attempt++) {
-        await pause(options.delayMs, signal);
-        const after = await transport.readConsole(signal);
-        if (signal.aborted) throw new Error('Cancelled');
-        const additions = newConsoleLines(before, after);
-        // Prefer the latest complete reply; never invent names from statistics or old logs.
-        for (const entry of (additions ?? []).slice().reverse()) {
-            const result = parsePlayerList(entry);
-            if (result) return result;
+        const message = consoleMessage(line);
+        if (/^(?:Starting minecraft server version \S+|Stopping server)$/i.test(message)) {
+            names.clear();
+            hasSessionStart = true;
+            continue;
         }
+        const join = /^([A-Za-z0-9_]{1,16})(?: \(formerly known as [A-Za-z0-9_]{1,16}\))? joined the game$/.exec(message) ??
+            /^([A-Za-z0-9_]{1,16})\[[^\]\r\n]+\] logged in with entity id -?\d+ at \(/.exec(message);
+        if (join) {
+            names.set(join[1].toLowerCase(), join[1]);
+            continue;
+        }
+        const leave = /^([A-Za-z0-9_]{1,16}) left the game$/.exec(message) ??
+            /^([A-Za-z0-9_]{1,16}) lost connection: /.exec(message);
+        if (leave) names.delete(leave[1].toLowerCase());
     }
-    throw new Error('No fresh Java player list received. Check that the list command works in the server console.');
+    return { names, hasSessionStart };
+}
+
+export function playerTrackingSnapshot(state: PlayerTrackingState, stats: PlayerCountSample | null): PlayerListSnapshot {
+    const names = [...state.names.values()].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+    return {
+        names, count: stats?.count ?? names.length, limit: stats?.limit ?? null,
+        // Stats cannot identify names, but a disagreement means the list is not verified.
+        complete: stats ? names.length === stats.count : state.hasSessionStart
+    };
 }
