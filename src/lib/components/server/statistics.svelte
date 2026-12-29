@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, createEventDispatcher } from 'svelte';
 	import { get } from 'svelte/store';
 	import { getServerStatus } from '$lib/code/api';
 	import ServerStatistic from './stat.svelte';
@@ -18,8 +18,13 @@
 	};
 
 	let isLoadingStats: boolean = true;
+	let statsRequestId = 0;
+	let lastStatsResponse = 0;
+	const dispatch = createEventDispatcher<{ playerStats: { serverId: string; count: number; limit: number; startDate: number } }>();
+	onDestroy(() => { lastStatsResponse = ++statsRequestId; });
 
 	const unsubscribe = selectedServerId.subscribe((newServerId) => {
+		lastStatsResponse = ++statsRequestId;
 		isLoadingStats = true;
 		updateServerStats();
 	});
@@ -38,13 +43,17 @@
 			return;
 		}
 
+		const requestId = ++statsRequestId;
 		getServerStatus(
 			serverId,
 			(latestStats: Stats) => {
+				if (requestId < lastStatsResponse || get(selectedServerId) !== serverId) return;
+				lastStatsResponse = requestId;
 				stats = latestStats;
+				dispatch('playerStats', { serverId, count: stats.playersOnline, limit: stats.playerLimit, startDate: stats.startDateUnix });
 			},
 			(wasSuccess: Boolean) => {
-				isLoadingStats = false;
+				if (requestId >= lastStatsResponse && get(selectedServerId) === serverId) isLoadingStats = false;
 			}
 		);
 	}
